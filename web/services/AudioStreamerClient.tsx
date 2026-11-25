@@ -1,33 +1,19 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { useEffect, useRef, useState } from "react";
-import { Waveform } from "../components/Waveform";
+import { useCallback, useEffect, useRef } from "react";
+import { useRecordStateStore } from "@/stores/useRecordStateStore";
+import { useGlobalConfigStore } from "@/stores/useGlobalConfigStore";
 
-interface AudioStreamerClientProps {
-  filterType?: string | null;
-  configurations?: { [key: string]: string };
-}
+export default function AudioStreamerClient() {
+  const presetFilter = useGlobalConfigStore(
+    (state) => state.config.presetFilter,
+  );
 
-enum StatusEnum {
-  Disconnected = 1,
-  Connecting,
-  Streaming,
-  Error,
-}
+  const startRequestId = useRecordStateStore((s) => s.state.startRequestId);
+  const stopRequestId = useRecordStateStore((s) => s.state.stopRequestId);
 
-const STATUS_MAPPINGS = {
-  [StatusEnum.Disconnected]: "Disconnected",
-  [StatusEnum.Connecting]: "Connecting",
-  [StatusEnum.Streaming]: "Streaming",
-  [StatusEnum.Error]: "Error",
-};
-
-export default function AudioStreamerClient({
-  filterType,
-  configurations,
-}: AudioStreamerClientProps) {
-  const [status, setStatus] = useState(StatusEnum.Disconnected);
+  const setStatus = useRecordStateStore((s) => s.setStatus);
+  const setError = useRecordStateStore((s) => s.setError);
 
   const audioContextRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -46,7 +32,7 @@ export default function AudioStreamerClient({
       return;
     }
 
-    if (!filterType) {
+    if (!presetFilter) {
       return;
     }
 
@@ -54,16 +40,16 @@ export default function AudioStreamerClient({
       JSON.stringify({
         type: "filter_config",
         config: {
-          filterType,
-          ...configurations,
+          presetFilter,
         },
       }),
     );
-  }, [filterType, configurations]);
+  }, [presetFilter]);
 
-  const start = async () => {
+  const startRecording = useCallback(async () => {
     try {
-      setStatus(StatusEnum.Connecting);
+      setError(null);
+      setStatus("processing");
 
       // 1. Request microphone access
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -113,7 +99,7 @@ export default function AudioStreamerClient({
           }),
         );
 
-        setStatus(StatusEnum.Streaming);
+        setStatus("recording");
       };
 
       // 6. Send captured audio to Python
@@ -137,21 +123,24 @@ export default function AudioStreamerClient({
         worklet.port.postMessage(samples, [samples.buffer]);
       };
 
-      ws.onerror = () => {
-        setStatus(StatusEnum.Error);
+      ws.onerror = (error) => {
+        setStatus("error");
+        setError(error instanceof Error ? error.message : "Recording failed");
       };
 
       ws.onclose = () => {
-        setStatus(StatusEnum.Disconnected);
+        setStatus("idle");
       };
     } catch (error) {
       console.error(error);
-      setStatus(StatusEnum.Error);
+      setStatus("error");
+      setError(error instanceof Error ? error.message : "Recording failed");
+
       stop();
     }
-  };
+  }, [setStatus, setError]);
 
-  const stop = () => {
+  const stopRecording = useCallback(() => {
     wsRef.current?.close();
     wsRef.current = null;
 
@@ -167,32 +156,55 @@ export default function AudioStreamerClient({
     streamRef.current = null;
     audioContextRef.current = null;
 
-    setStatus(StatusEnum.Disconnected);
-  };
+    setStatus("idle");
+  }, [setStatus]);
 
-  return (
-    <div className="flex flex-col gap-4">
-      <span>Status: {STATUS_MAPPINGS[status]}</span>
+  // Listen for start commands
+  useEffect(() => {
+    if (startRequestId > 0) {
+      void startRecording();
+    }
+  }, [startRequestId, startRecording]);
 
-      <div className="flex flex-row gap-4">
-        <Button onClick={start}>Start</Button>
+  // Listen for stop commands
+  useEffect(() => {
+    if (stopRequestId > 0) {
+      stopRecording();
+    }
+  }, [stopRequestId, stopRecording]);
 
-        <Button onClick={stop}>Stop</Button>
-      </div>
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      audioContextRef.current?.close();
+      workletRef.current?.disconnect();
+      sourceRef.current?.disconnect();
 
-      <div className="space-y-6 w-2/3">
-        <Waveform
-          title="Original microphone input"
-          color="#3b82f6"
-          getSamples={() => originalSamplesRef.current}
-        />
+      streamRef.current?.getTracks().forEach((track) => {
+        track.stop();
+      });
 
-        <Waveform
-          title="Processed audio from Python"
-          color="#10b981"
-          getSamples={() => processedSamplesRef.current}
-        />
-      </div>
-    </div>
-  );
+      wsRef.current?.close();
+    };
+  }, []);
+
+  return null;
+
+  // return (
+  //   <div className="flex flex-col gap-4">
+  //     <div className="space-y-6 w-2/3">
+  //       <Waveform
+  //         title="Original microphone input"
+  //         color="#3b82f6"
+  //         getSamples={() => originalSamplesRef.current}
+  //       />
+
+  //       <Waveform
+  //         title="Processed audio from Python"
+  //         color="#10b981"
+  //         getSamples={() => processedSamplesRef.current}
+  //       />
+  //     </div>
+  //   </div>
+  // );
 }

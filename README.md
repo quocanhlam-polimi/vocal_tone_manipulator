@@ -3,6 +3,7 @@
 Install Python 3.12 on your machine
 
 ```
+py -3.12 -m venv venv
 
 source venv/Scripts/activate
 # or
