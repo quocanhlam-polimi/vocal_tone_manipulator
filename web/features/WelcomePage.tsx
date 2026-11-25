@@ -8,20 +8,21 @@ import {
   DialogHeader,
 } from "@/components/ui/dialog";
 import { useGlobalConfigStore } from "@/stores/useGlobalConfigStore";
-import { useState } from "react";
 
 export const WelcomePage = () => {
-  const [open, setOpen] = useState(true);
+  const { setInputMode, setWelcomeOpen } = useGlobalConfigStore(
+    (state) => state,
+  );
 
-  const setInputMode = useGlobalConfigStore((state) => state.setInputMode);
+  const { welcomeOpen } = useGlobalConfigStore((state) => state.config);
 
   const handleSetInputMode = (mode: "record" | "file") => {
     setInputMode(mode);
-    setOpen(false);
+    setWelcomeOpen(false);
   };
 
   return (
-    <Dialog open={open}>
+    <Dialog open={welcomeOpen}>
       <DialogClose className="hidden" />
       <DialogContent>
         <DialogHeader>Start using with one of the options below:</DialogHeader>

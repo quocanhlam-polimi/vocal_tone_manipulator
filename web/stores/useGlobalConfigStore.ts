@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 interface GlobalConfig {
   inputMode?: "file" | "record";
+  welcomeOpen: boolean;
   presetFilter?: string;
   presetStrength?: number;
 }
@@ -10,6 +11,8 @@ interface GlobalConfigStore {
   config: GlobalConfig;
 
   setInputMode: (inputMode: "file" | "record") => void;
+  setWelcomeOpen: (value: boolean) => void;
+
   initializeFilter: () => void;
 
   setPresetFilter: (value: string) => void;
@@ -19,6 +22,7 @@ interface GlobalConfigStore {
 
 const defaultConfig: GlobalConfig = {
   inputMode: undefined,
+  welcomeOpen: true,
 };
 
 export const useGlobalConfigStore = create<GlobalConfigStore>((set) => ({
@@ -29,6 +33,14 @@ export const useGlobalConfigStore = create<GlobalConfigStore>((set) => ({
       config: {
         ...state.config,
         inputMode,
+      },
+    })),
+
+  setWelcomeOpen: (value) =>
+    set((state) => ({
+      config: {
+        ...state.config,
+        welcomeOpen: value,
       },
     })),
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useRecordStateStore } from "@/stores/useRecordStateStore";
 import { useGlobalConfigStore } from "@/stores/useGlobalConfigStore";
+import { audioVisualizationStore } from "@/stores/audioVisualizationStore";
 
 export default function AudioStreamerClient() {
   const presetFilter = useGlobalConfigStore(
@@ -22,8 +23,8 @@ export default function AudioStreamerClient() {
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
 
   const originalSamplesRef = useRef<Float32Array>(new Float32Array(2048));
-
-  const processedSamplesRef = useRef<Float32Array>(new Float32Array(2048));
+  // const originalSamplesAnimationId = useRef(0);
+  // const originalSamplesLastPublish = useRef(0);
 
   useEffect(() => {
     const ws = wsRef.current;
@@ -107,6 +108,21 @@ export default function AudioStreamerClient() {
         const samples = event.data as Float32Array;
 
         originalSamplesRef.current = samples;
+        audioVisualizationStore.getState().publishWaveform(samples);
+
+        // request animation to waveform
+        // const update = (timestamp: number) => {
+        //   if (timestamp - originalSamplesLastPublish.current >= 33) {
+        //     // Copy the data so consumers get a stable snapshot
+        //     audioVisualizationStore.getState().publishWaveform(samples);
+
+        //     originalSamplesLastPublish.current = timestamp;
+        //   }
+
+        //   originalSamplesAnimationId.current = requestAnimationFrame(update);
+        // };
+
+        // originalSamplesAnimationId.current = requestAnimationFrame(update);
 
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(event.data.buffer);
@@ -116,8 +132,6 @@ export default function AudioStreamerClient() {
       // 7. Receive processed audio from Python
       ws.onmessage = (event) => {
         const samples = new Float32Array(event.data);
-
-        processedSamplesRef.current = samples;
 
         // Transfer processed samples to AudioWorklet
         worklet.port.postMessage(samples, [samples.buffer]);
@@ -189,22 +203,4 @@ export default function AudioStreamerClient() {
   }, []);
 
   return null;
-
-  // return (
-  //   <div className="flex flex-col gap-4">
-  //     <div className="space-y-6 w-2/3">
-  //       <Waveform
-  //         title="Original microphone input"
-  //         color="#3b82f6"
-  //         getSamples={() => originalSamplesRef.current}
-  //       />
-
-  //       <Waveform
-  //         title="Processed audio from Python"
-  //         color="#10b981"
-  //         getSamples={() => processedSamplesRef.current}
-  //       />
-  //     </div>
-  //   </div>
-  // );
 }
