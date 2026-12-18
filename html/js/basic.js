@@ -3,6 +3,8 @@ const elemEffectsContaniner = document.getElementById("effectsContainer");
 const btnStart = document.getElementById("btnStart");
 const btnStop = document.getElementById("btnStop");
 
+console.log('11111111')
+
 btnStart.disabled = true;
 btnStop.disabled = true;
 
