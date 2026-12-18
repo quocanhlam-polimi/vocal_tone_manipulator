@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vocal Effects</title>
+    <link rel="stylesheet" href="css/main.css" />
+    <link rel="stylesheet" href="css/interactive.css" />
+  </head>
+  <body>
+    <div class="app">
+      <h1>Gesture Filter Controller</h1>
+      <p class="muted" id="status">Initializing...</p>
+
+      <div class="camera">
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="overlay"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="muted">LEFT HAND — INTENSITY</div>
+        <div class="value" id="intensity">0%</div>
+        <p class="muted" id="cutoff">Cutoff: -- Hz</p>
+      </div>
+
+      <div class="panel">
+        <div class="card">
+          <div class="muted">RIGHT HAND — FILTER</div>
+          <div class="value" id="filter">None</div>
+          <p class="muted" id="gesture">No gesture detected</p>
+        </div>
+      </div>
+
+      <button id="btnStart">Start camera</button>
+    </div>
+
+    <script type="module" src="js/constants.js"></script>
+    <script type="module" src="js/main.js"></script>
+    <script type="module" src="js/interactive.js"></script>
+  </body>
+</html>

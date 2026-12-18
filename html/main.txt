@@ -1,0 +1,31 @@
+import js
+import numpy as np
+
+def write(text):
+    out = js.document.getElementById("out")     # the same DOM that JavaScript sees
+    out.textContent = f"Python wrote this: {text[::-1]}"
+
+def process_audio(audio_buffer, gain=2.0, drive=1.5):
+    """
+    Process an audio chunk.
+
+    Parameters:
+        audio_buffer: Float32Array converted to NumPy array
+        gain: Input gain multiplier
+        drive: Distortion intensity
+
+    Returns:
+        Processed NumPy array (float32)
+    """
+    audio = np.asarray(audio_buffer, dtype=np.float32)
+
+    # Apply gain
+    audio = audio * gain
+
+    # Soft clipping distortion
+    audio = np.tanh(audio * drive)
+
+    # Normalize output to avoid exceeding [-1, 1]
+    audio = audio / np.tanh(drive)
+
+    return audio.astype(np.float32)
