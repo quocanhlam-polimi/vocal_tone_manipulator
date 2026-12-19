@@ -7,17 +7,17 @@ body {
 }
 
 .app {
-  max-width: 1000px;
-  margin: auto;
 }
 
 .camera {
-  position: relative;
-  width: 100%;
-  max-width: 720px;
-  aspect-ratio: 16 / 9;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  left: 0;  
+  width: 100vw;
+  height: 100vh;
   background: #252830;
-  border-radius: 12px;
   overflow: hidden;
 }
 
@@ -30,17 +30,28 @@ canvas {
   transform: scaleX(-1);
 }
 
-.panel {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
-  margin-top: 20px;
-}
-
 .card {
   padding: 20px;
   background: #20232b;
   border-radius: 12px;
+  width: 300px;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+#leftHand {
+  left: 60px;
+}
+
+#rightHand {
+  right: 60px;
+}
+
+.control-panel {
+  position: absolute;
+  right: 0;
+  top: 0;
 }
 
 .value {
@@ -54,14 +65,16 @@ canvas {
   font-size: 13px;
 }
 
-button {
-  margin-top: 16px;
-  padding: 12px 20px;
-  border: 0;
-  border-radius: 8px;
-  background: #6366f1;
-  color: white;
-  cursor: pointer;
+.setup {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  left: 0;  
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: black;
 }
 
 @media (max-width: 600px) {

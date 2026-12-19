@@ -6,6 +6,7 @@ let py;
 
 setTimeout(async () => {
   py = await loadPyodide();
+  // load python package
   await py.loadPackage("numpy");
   await py.runPythonAsync(PYTHON);
 

@@ -3,16 +3,51 @@ import {
   GestureRecognizer,
   HandLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/vision_bundle.mjs";
-import { handleStartRecording } from "./main.js";
+import { handleStartRecording, handleStopRecording } from "./main.js";
 import { EFFECT_ENUMS } from "./constants.js";
+import { checkCamera, checkMicrophone } from "./utilities.js";
+
+let pythonReady = false;
+let mediaReady = false;
+const isReady = () => pythonReady && mediaReady;
+
+// hold the MediaStream for webcam
+let stream;
+let animationId;
+let isRunning = false;
+
+const elemSetup = document.getElementById("setup");
+const elemPythonReady = document.getElementById("pythonReady");
+const elemAllowCamera = document.getElementById("allowCamera");
+const elemAllowMicrophone = document.getElementById("allowMicrophone");
 
 const btnStart = document.getElementById("btnStart");
 btnStart.disabled = true;
 
+const btnStop = document.getElementById("btnStop");
+
 // python is ready
-window.addEventListener("pythonready", (event) => {
-  btnStart.disabled = false;
+window.addEventListener("pythonready", async (event) => {
   console.log("Python ready");
+  elemPythonReady.innerHTML = "Python ready? - Success";
+  pythonReady = true;
+
+  const cameraReady = await checkCamera();
+  if (!cameraReady) {
+    elemAllowCamera.innerHTML = "Camera allowed? - Failed";
+    return;
+  }
+
+  elemAllowCamera.innerHTML = "Camera allowed? - Success";
+  const microphoneReady = await checkMicrophone();
+  if (!microphoneReady) {
+    elemAllowMicrophone.innerHTML = "Microphone allowed? - Failed";
+    return;
+  }
+
+  elemAllowMicrophone.innerHTML = "Microphone allowed? - Success";
+  mediaReady = cameraReady && microphoneReady;
+  btnStart.disabled = false;
 });
 
 // ----- Region: Gesture detection
@@ -26,7 +61,6 @@ const statusEl = document.getElementById("status");
 const filterEl = document.getElementById("filter");
 const gestureEl = document.getElementById("gesture");
 const intensityEl = document.getElementById("intensity");
-const cutoffEl = document.getElementById("cutoff");
 
 // MediaPipe
 let recognizer;
@@ -179,7 +213,7 @@ async function startCamera() {
   try {
     await initialize();
 
-    const stream = await navigator.mediaDevices.getUserMedia({
+    stream = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: "user",
         width: { ideal: 1280 },
@@ -196,7 +230,7 @@ async function startCamera() {
 
     statusEl.textContent = "Camera running";
 
-    btnStart.disabled = true;
+    isRunning = true;
 
     requestAnimationFrame(processFrame);
   } catch (error) {
@@ -210,6 +244,8 @@ let lastVideoTime = -1;
 let lastUpdateTime = 0;
 
 function processFrame() {
+  if (!isRunning) return;
+
   if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
     lastVideoTime = video.currentTime;
 
@@ -218,7 +254,7 @@ function processFrame() {
     processHands(result);
   }
 
-  requestAnimationFrame(processFrame);
+  animationId = requestAnimationFrame(processFrame);
 }
 
 // Process each detected hand
@@ -281,9 +317,36 @@ function processHands(result) {
   }
 }
 
+function stopCamera() {
+  if (animationId !== null) {
+    cancelAnimationFrame(animationId);
+    animationId = null;
+  }
+
+  if (stream) {
+    // Stop all tracks (video/audio)
+    stream.getTracks().forEach((track) => track.stop());
+    stream = null;
+  } else {
+    console.log("Camera is not running");
+  }
+
+  video.pause();
+  video.srcObject = null;
+}
+
 btnStart.addEventListener("click", async () => {
+  elemSetup.style.display = "none";
   await handleStartRecording();
   await startCamera();
+});
+
+btnStop.addEventListener("click", async () => {
+  isRunning = false;
+
+  elemSetup.style.display = "block";
+  handleStopRecording();
+  stopCamera();
 });
 
 // ----- End region: Gesture detection

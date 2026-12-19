@@ -17,23 +17,34 @@
         <canvas id="overlay"></canvas>
       </div>
 
-      <div class="card">
+      <div class="card" id="leftHand">
         <div class="muted">LEFT HAND — INTENSITY</div>
         <div class="value" id="intensity">0%</div>
-        <p class="muted" id="cutoff">Cutoff: -- Hz</p>
       </div>
 
-      <div class="panel">
-        <div class="card">
-          <div class="muted">RIGHT HAND — FILTER</div>
-          <div class="value" id="filter">None</div>
-          <p class="muted" id="gesture">No gesture detected</p>
-        </div>
+      <div class="card" id="rightHand">
+        <div class="muted">RIGHT HAND — FILTER</div>
+        <div class="value" id="filter">None</div>
+        <p class="muted" id="gesture">No gesture detected</p>
       </div>
 
-      <button id="btnStart">Start camera</button>
+      <!-- Control panel -->
+      <div class="control-panel">
+        <button id="btnStop">Stop</button>
+      </div>
+
+      <!-- Setup screen -->
+      <div class="setup" id="setup">
+        Loading...
+        <div id="pythonReady">Python ready? - Checking</div>
+        <div id="allowCamera">Camera allowed? - Checking</div>
+        <div id="allowMicrophone">Microphone allowed? - Checking</div>
+
+        <button id="btnStart">Start camera</button>
+      </div>
     </div>
 
+    <script type="module" src="js/utilities.js"></script>
     <script type="module" src="js/constants.js"></script>
     <script type="module" src="js/main.js"></script>
     <script type="module" src="js/interactive.js"></script>
