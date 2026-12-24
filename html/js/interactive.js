@@ -25,27 +25,29 @@ const btnStart = document.getElementById("btnStart");
 btnStart.disabled = true;
 
 const btnStop = document.getElementById("btnStop");
+const btnCamera = document.getElementById("btnCamera");
+const btnMic = document.getElementById("btnMic");
 
 // python is ready
 window.addEventListener("pythonready", async (event) => {
   console.log("Python ready");
-  elemPythonReady.innerHTML = "Python ready? - Success";
+  elemPythonReady.innerHTML = "Python ready? Success";
   pythonReady = true;
 
   const cameraReady = await checkCamera();
   if (!cameraReady) {
-    elemAllowCamera.innerHTML = "Camera allowed? - Failed";
+    elemAllowCamera.innerHTML = "Camera allowed? Failed";
     return;
   }
 
-  elemAllowCamera.innerHTML = "Camera allowed? - Success";
+  elemAllowCamera.innerHTML = "Camera allowed? Success";
   const microphoneReady = await checkMicrophone();
   if (!microphoneReady) {
-    elemAllowMicrophone.innerHTML = "Microphone allowed? - Failed";
+    elemAllowMicrophone.innerHTML = "Microphone allowed? Failed";
     return;
   }
 
-  elemAllowMicrophone.innerHTML = "Microphone allowed? - Success";
+  elemAllowMicrophone.innerHTML = "Microphone allowed? Success";
   mediaReady = cameraReady && microphoneReady;
   btnStart.disabled = false;
 });
@@ -158,7 +160,7 @@ function drawHands(landmarksArray) {
 
   for (const landmarks of landmarksArray) {
     const points = landmarks.map((point) => ({
-      x: (1 - point.x) * canvas.width,
+      x: point.x * canvas.width,
       y: point.y * canvas.height,
     }));
 
@@ -337,30 +339,52 @@ function stopCamera() {
 
 btnStart.addEventListener("click", async () => {
   elemSetup.style.display = "none";
+  window._state.mic = true;
+  window._state.camera = true;
   await handleStartRecording();
   await startCamera();
 });
 
 btnStop.addEventListener("click", async () => {
   isRunning = false;
+  window._state.mic = false;
+  window._state.camera = false;
 
   elemSetup.style.display = "block";
   handleStopRecording();
   stopCamera();
 });
 
-// ----- End region: Gesture detection
+btnMic.addEventListener("click", async () => {
+  if (window._state.mic) {
+    // turn off mic
+    btnMic.innerHTML = '<i data-lucide="mic-off"></i>';
+    handleStopRecording();
+  } else {
+    // turn on mic
+    btnMic.innerHTML = '<i data-lucide="mic"></i>';
+    await handleStartRecording();
+  }
 
-// ----- Region: Audio processing
+  window._state.mic = !window._state.mic;
+  lucide.createIcons({
+    root: btnMic,
+  });
+});
 
-// window.addEventListener("gesturefilterchange", (event) => {
-//   const { filter, intensity } = event.detail;
+btnCamera.addEventListener("click", async () => {
+  if (window._state.camera) {
+    // turn off camera
+    btnCamera.innerHTML = '<i data-lucide="video-off"></i>';
+    stopCamera();
+  } else {
+    // turn on camera
+    btnCamera.innerHTML = '<i data-lucide="video"></i>';
+    await startCamera();
+  }
 
-//   window._state = {
-//     ...window._state,
-//     filter,
-//     intensity,
-//   };
-// });
-
-// ----- End region: Audio processing
+  window._state.camera = !window._state.camera;
+  lucide.createIcons({
+    root: btnCamera,
+  });
+});

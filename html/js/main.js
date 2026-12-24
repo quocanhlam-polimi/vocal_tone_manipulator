@@ -1,10 +1,10 @@
 import { loadPyodide } from "https://cdn.jsdelivr.net/pyodide/v314.0.6/full/pyodide.mjs";
 
-const PYTHON = await fetch("./main.txt").then((res) => res.text());
-
 let py;
 
 setTimeout(async () => {
+  const PYTHON = await fetch("./main.txt").then((res) => res.text());
+
   py = await loadPyodide();
   // load python package
   await py.loadPackage("numpy");
@@ -26,6 +26,8 @@ window._state = {
   filter: "none",
   gesture: "none",
   intensity: 0,
+  mic: false,
+  camera: false,
 };
 
 export async function handleStartRecording() {

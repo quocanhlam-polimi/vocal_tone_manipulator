@@ -4,6 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Vocal Effects</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300..700&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="css/main.css" />
     <link rel="stylesheet" href="css/interactive.css" />
   </head>
@@ -28,21 +34,56 @@
         <p class="muted" id="gesture">No gesture detected</p>
       </div>
 
-      <!-- Control panel -->
+      <!-- Control guide - center -->
+      <div class="control-guide">
+        <ul>
+          <li>Open Palm: Angelic</li>
+          <li>Closed Fist: Demonic</li>
+          <li>Victory: Robotic</li>
+          <li>Pointing up: Underwater</li>
+          <li>Thumb up: Vintage</li>
+        </ul>
+      </div>
+
+      <!-- Control panel - bottom middle -->
       <div class="control-panel">
-        <button id="btnStop">Stop</button>
+        <button class="circle-button" id="btnMic"><i data-lucide="mic"></i></button>
+        <button class="circle-button" id="btnCamera"><i data-lucide="video"></i></button>
+      </div>
+
+      <!-- Toolbar - top right -->
+      <div class="toolbar">
+        <button class="button" id="btnStop">Stop</button>
       </div>
 
       <!-- Setup screen -->
       <div class="setup" id="setup">
-        Loading...
-        <div id="pythonReady">Python ready? - Checking</div>
-        <div id="allowCamera">Camera allowed? - Checking</div>
-        <div id="allowMicrophone">Microphone allowed? - Checking</div>
+        <div class="gradient-container setup-title">
+          <h1 class="cutout">FILTER PLAYER</h1>
+        </div>
 
-        <button id="btnStart">Start camera</button>
+        <div class="setup-description">
+          Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do
+          eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad
+          minim veniam, quis nostrud exercitation ullamco laboris nisi ut
+          aliquip ex ea commodo consequat.
+        </div>
+
+        <div>Wait as we check if your device is ready!</div>
+        <div class="setup-status">
+          <div id="pythonReady">Python ready? Checking</div>
+          <div id="allowCamera">Camera allowed? Checking</div>
+          <div id="allowMicrophone">Microphone allowed? Checking</div>
+        </div>
+
+        <button class="button" id="btnStart">Start</button>
       </div>
     </div>
+
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+    <script>
+      lucide.createIcons();
+    </script>
 
     <script type="module" src="js/utilities.js"></script>
     <script type="module" src="js/constants.js"></script>
