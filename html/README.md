@@ -1,6 +1,10 @@
 ## Run project
 
-Open terminal in VSCode
+Open terminal in VSCode, change directory to folder html
+
+```
+cd html
+```
 
 Run
 ```

@@ -19,6 +19,9 @@
       <p class="muted" id="status">Initializing...</p>
 
       <div class="camera">
+        <div class="camera-off">
+          Turn on your camera if you want to hear some thing cool 🤔
+        </div>
         <video id="webcam" autoplay playsinline muted></video>
         <canvas id="overlay"></canvas>
       </div>
@@ -35,24 +38,57 @@
       </div>
 
       <!-- Control guide - center -->
-      <div class="control-guide">
-        <ul>
-          <li>Open Palm: Angelic</li>
-          <li>Closed Fist: Demonic</li>
-          <li>Victory: Robotic</li>
-          <li>Pointing up: Underwater</li>
-          <li>Thumb up: Vintage</li>
-        </ul>
+      <div class="control-guide" id="controlGuide" style="display: none">
+        <div class="control-guide-item">
+          <div>Open Palm</div>
+          <div>Angelic</div>
+          <div>
+            <img src="/images/open_palm.svg" alt="open_palm" />
+          </div>
+        </div>
+        <div class="control-guide-item">
+          <div>Closed Fist</div>
+          <div>Demonic</div>
+          <div>
+            <img src="/images/closed_fist.svg" alt="closed_fist" />
+          </div>
+        </div>
+        <div class="control-guide-item">
+          <div>Victory</div>
+          <div>Robotic</div>
+          <div>
+            <img src="/images/victory.svg" alt="victory" />
+          </div>
+        </div>
+        <div class="control-guide-item">
+          <div>Pointing up</div>
+          <div>Underwater</div>
+          <div>
+            <img src="/images/pointing_up.svg" alt="pointing_up" />
+          </div>
+        </div>
+        <div class="control-guide-item">
+          <div>Thumb up</div>
+          <div>Vintage</div>
+          <div>
+            <img src="/images/thumb_up.svg" alt="thumb_up" />
+          </div>
+        </div>
       </div>
 
       <!-- Control panel - bottom middle -->
       <div class="control-panel">
-        <button class="circle-button" id="btnMic"><i data-lucide="mic"></i></button>
-        <button class="circle-button" id="btnCamera"><i data-lucide="video"></i></button>
+        <button class="circle-button" id="btnMic">
+          <i data-lucide="mic"></i>
+        </button>
+        <button class="circle-button" id="btnCamera">
+          <i data-lucide="video"></i>
+        </button>
       </div>
 
       <!-- Toolbar - top right -->
       <div class="toolbar">
+        <button class="button" id="btnGuide">Show guide</button>
         <button class="button" id="btnStop">Stop</button>
       </div>
 

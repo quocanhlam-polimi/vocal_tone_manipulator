@@ -10,6 +10,7 @@ import { checkCamera, checkMicrophone } from "./utilities.js";
 let pythonReady = false;
 let mediaReady = false;
 const isReady = () => pythonReady && mediaReady;
+let guideShown = false;
 
 // hold the MediaStream for webcam
 let stream;
@@ -20,6 +21,7 @@ const elemSetup = document.getElementById("setup");
 const elemPythonReady = document.getElementById("pythonReady");
 const elemAllowCamera = document.getElementById("allowCamera");
 const elemAllowMicrophone = document.getElementById("allowMicrophone");
+const elemControlGuide = document.getElementById("controlGuide");
 
 const btnStart = document.getElementById("btnStart");
 btnStart.disabled = true;
@@ -27,6 +29,7 @@ btnStart.disabled = true;
 const btnStop = document.getElementById("btnStop");
 const btnCamera = document.getElementById("btnCamera");
 const btnMic = document.getElementById("btnMic");
+const btnGuide = document.getElementById("btnGuide");
 
 // python is ready
 window.addEventListener("pythonready", async (event) => {
@@ -350,7 +353,7 @@ btnStop.addEventListener("click", async () => {
   window._state.mic = false;
   window._state.camera = false;
 
-  elemSetup.style.display = "block";
+  elemSetup.style.display = "flex";
   handleStopRecording();
   stopCamera();
 });
@@ -359,32 +362,44 @@ btnMic.addEventListener("click", async () => {
   if (window._state.mic) {
     // turn off mic
     btnMic.innerHTML = '<i data-lucide="mic-off"></i>';
+    lucide.createIcons({
+      root: btnMic,
+    });
     handleStopRecording();
   } else {
     // turn on mic
     btnMic.innerHTML = '<i data-lucide="mic"></i>';
+    lucide.createIcons({
+      root: btnMic,
+    });
     await handleStartRecording();
   }
 
   window._state.mic = !window._state.mic;
-  lucide.createIcons({
-    root: btnMic,
-  });
 });
 
 btnCamera.addEventListener("click", async () => {
   if (window._state.camera) {
     // turn off camera
     btnCamera.innerHTML = '<i data-lucide="video-off"></i>';
+    lucide.createIcons({
+      root: btnCamera,
+    });
     stopCamera();
   } else {
     // turn on camera
     btnCamera.innerHTML = '<i data-lucide="video"></i>';
+    lucide.createIcons({
+      root: btnCamera,
+    });
     await startCamera();
   }
 
   window._state.camera = !window._state.camera;
-  lucide.createIcons({
-    root: btnCamera,
-  });
+});
+
+btnGuide.addEventListener("click", () => {
+  elemControlGuide.style.display = guideShown ? "none" : "block";
+  btnGuide.innerHTML = guideShown ? "Show guide" : "Hide guide";
+  guideShown = !guideShown;
 });

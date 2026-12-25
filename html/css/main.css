@@ -9,7 +9,12 @@ body {
   font-family: "Comfortaa", sans-serif !important;
 }
 
-/* component */
+/* variables */
+:root {
+  --core-bg: #141519;
+}
+
+/* components */
 .button {
   padding: 12px 24px;
   border: none;
