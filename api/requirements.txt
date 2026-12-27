@@ -1,7 +1,0 @@
-fastapi
-uvicorn[standard]
-numpy
-scipy
-python-dotenv
-pedalboard
-matlabengine==26.1.12
