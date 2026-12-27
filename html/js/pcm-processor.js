@@ -2,13 +2,13 @@ class PCMProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
 
-    this.chunkSize = 2048;
+    this.chunkSize = 256; // mono input
     this.captureBuffer = new Float32Array(this.chunkSize);
     this.captureOffset = 0;
 
     this.playbackQueue = [];
     this.currentChunk = null;
-    this.playbackOffset = 0;
+    this.playbackFrameOffset = 0;
 
     this.port.onmessage = (event) => {
       this.playbackQueue.push(event.data);
@@ -17,7 +17,8 @@ class PCMProcessor extends AudioWorkletProcessor {
 
   process(inputs, outputs) {
     const input = inputs[0]?.[0];
-    const output = outputs[0]?.[0];
+    const outputL = outputs[0]?.[0];
+    const outputR = outputs[0]?.[1];
 
     // 1. Capture microphone audio
     if (input) {
@@ -46,37 +47,37 @@ class PCMProcessor extends AudioWorkletProcessor {
       }
     }
 
-    // 2. Play processed audio received from Python
-    if (output) {
-      let offset = 0;
+    // 2. Play processed interleaved audio received from Python
+    if (outputL) {
+      const frames = outputL.length;
+      let outFrame = 0;
 
-      while (offset < output.length) {
+      while (outFrame < frames) {
         if (!this.currentChunk) {
           this.currentChunk = this.playbackQueue.shift() || null;
-          this.playbackOffset = 0;
+          this.playbackFrameOffset = 0;
         }
 
         if (!this.currentChunk) {
           break;
         }
 
-        const remaining =
-          this.currentChunk.length - this.playbackOffset;
+        const totalFrames = this.currentChunk.length >> 1
+        const remaining = totalFrames - this.playbackFrameOffset;
+        const count = Math.min(remaining, frames - outFrame);
 
-        const count = Math.min(remaining, output.length - offset);
+        for (let i = 0; i < count; i++) {
+          const idx = (this.playbackFrameOffset + i) *2;
+          outputL[outFrame + i] = this.currentChunk[idx];
+          if (outputR) {
+            outputR[outFrame + i] = this.currentChunk[idx+1]
+          }
+        }
 
-        output.set(
-          this.currentChunk.subarray(
-            this.playbackOffset,
-            this.playbackOffset + count
-          ),
-          offset
-        );
+        outFrame += count;
+        this.playbackFrameOffset += count;
 
-        offset += count;
-        this.playbackOffset += count;
-
-        if (this.playbackOffset >= this.currentChunk.length) {
+        if (this.playbackFrameOffset >= totalFrames) {
           this.currentChunk = null;
         }
       }

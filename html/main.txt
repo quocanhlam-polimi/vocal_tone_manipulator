@@ -5,9 +5,11 @@ def write(text):
     out = js.document.getElementById("out")     # the same DOM that JavaScript sees
     out.textContent = f"Python wrote this: {text[::-1]}"
 
-def process_audio(audio_buffer, gain=2.0, drive=1.5):
+def process_audio(audio_buffer, sample_rate=44100.0):
     """
     Process an audio chunk.
+    
+    Mono input -> duplicate L/R -> process L/R (pre -> selected FX -> post) -> send (L, R) interleaved
 
     Parameters:
         audio_buffer: Float32Array converted to NumPy array
@@ -17,15 +19,32 @@ def process_audio(audio_buffer, gain=2.0, drive=1.5):
     Returns:
         Processed NumPy array (float32)
     """
-    audio = np.asarray(audio_buffer, dtype=np.float32)
+    fs = float(sample_rate)
+    mono = np.asarray(audio_buffer, dtype=np.float32)
+    
+    # L/R copy
+    left = mono.copy()
+    right = mono.copy()
+    
+    # preFX
+    # TODO: DC Filter/LPF, input gain, upsampling 2x
 
-    # Apply gain
-    audio = audio * gain
+    # selected FX on GUI
+    # TODO: To do it
+    _ = fs
+    gain, drive = 2, 10
+    left = left * gain
+    left = np.tanh(left * drive) / np.tanh(drive)
+    
+    right = right * gain
+    right = np.tanh(right * drive) / np.tanh(drive)
 
-    # Soft clipping distortion
-    audio = np.tanh(audio * drive)
+    # postFX
+    # TODO: downsampling 2x / output gain
+    
+    # interleave output
+    stereo = np.empty(mono.size*2, dtype=np.float32)
+    stereo[0::2] = left
+    stereo[1::2] = right
 
-    # Normalize output to avoid exceeding [-1, 1]
-    audio = audio / np.tanh(drive)
-
-    return audio.astype(np.float32)
+    return stereo

@@ -45,18 +45,24 @@ export async function handleStartRecording() {
 
     // 2. Create audio context
     const audioContext = new AudioContext();
-    window._processor.audioContext = audioContext;
+    
+    audioContext.destination.channelCount = Math.min(2, audioContext.destination.maxChannelCount || 2);
+    // audioContext.destination.channelCountMode = "explicit";
+    // audioContext.destination.channelInterpretation = "speakers";
+    // console.log("SR:", audioContext.sampleRate, "maxCh:", audioContext.destination.maxChannelCount);
+    // window._processor.audioContext = audioContext;
 
     await audioContext.audioWorklet.addModule("./js/pcm-processor.js");
 
-    // 3. Create AudioWorklet
+    // 3. Create AudioWorklet (mono input, stereo output)
     const worklet = new AudioWorkletNode(audioContext, "pcm-processor", {
       numberOfInputs: 1,
       numberOfOutputs: 1,
-      outputChannelCount: [1],
+      outputChannelCount: [2],
     });
 
     window._processor.worklet = worklet;
+    const sampleRate = audioContext.sampleRate; // get sample rate
 
     // 4. Connect microphone to AudioWorklet
     const source = audioContext.createMediaStreamSource(stream);
@@ -72,7 +78,7 @@ export async function handleStartRecording() {
       const input = py.toPy(samples);
 
       // TODO: pass filter and parameters here
-      const result = py.globals.get("process_audio")(input);
+      const result = py.globals.get("process_audio")(input, sampleRate);
 
       const output = result.toJs();
 
@@ -87,7 +93,7 @@ export async function handleStartRecording() {
   } catch (error) {
     console.error(error);
 
-    stop();
+    handleStopRecording();
   }
 }
 
