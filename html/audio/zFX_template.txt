@@ -1,0 +1,22 @@
+import numpy as np
+from .base import BaseEffect
+
+"""This is does not load in the app, use it as a starting point for other effects"""
+
+# Change the name
+class NameEffect(BaseEffect):
+    
+    # Effect parameters/states goes here !
+    __slots__ = ()
+
+    def __init__(self, sample_rate=44100.0):
+        super().__init__(sample_rate)
+
+    def reset(self, sample_rate=None):
+        super().reset(sample_rate)
+
+    def process(self, left, right, fs, mix):
+        
+        # Write your amazing effect here !
+        
+        return left, right

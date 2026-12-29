@@ -1,16 +1,80 @@
 import { loadPyodide } from "https://cdn.jsdelivr.net/pyodide/v314.0.6/full/pyodide.mjs";
 
-let py;
+let py = null;
+
+// Cache references to python functions
+let pyProcessAudio = null;
+let pySetEffect = null;
+let pyResetAudio = null;
+let lastActiveEffect = null;
+
+// Audio engine config
+const AUDIO_CONFIG = {
+  chunkSize: 512,       // 256 (~5.8 ms) or 512 (~11.6 ms) @ 44.1 kHz
+  prebufferChunks: 4,   // ~32 ms jitter cushion before playback starts
+  maxBufferChunks: 8,   // ~64 ms ceiling before smooth trim
+  micWarmupMs: 60,      // Mutes initial hardware mic-on pop
+  micFadeInMs: 30,      // Smooth ramp-in on mic activation
+};
+
+// Used audio functions
+const AUDIO_MODULES = [
+  "__init__",
+  "base",
+  "pre_fx",
+  "post_fx",
+  "fx_angelic",
+  "fx_demonic",
+  "fx_robotic",
+  "fx_underwater",
+  "fx_vintage",
+];
+
+async function fetchText(url) {
+  const res = await fetch(url);
+  if (!res.ok){
+    throw new Error(`Fail to load ${url}: ${res.status} ${res.statusText}`);
+  }
+  return res.text();
+}
+
+function mountAudioPackage(pyodide, modules) {
+  pyodide.FS.mkdirTree("audio");
+
+  for (const { name, code } of modules) {
+    pyodide.FS.writeFile(`audio/${name}.py`, code, { encoding: "utf8" });
+  }
+}
 
 setTimeout(async () => {
-  const PYTHON = await fetch("./main.txt").then((res) => res.text());
+  try {
+    const [pythonMain, audioModules, pyodide] = await Promise.all([
+      fetchText("./main.txt"),
+      Promise.all(
+        AUDIO_MODULES.map(async (name) => ({
+          name,
+          code: await fetchText(`./audio/${name}.txt`),
+        })),
+      ),
+      loadPyodide(),
+    ]);
 
-  py = await loadPyodide();
-  // load python package
-  await py.loadPackage("numpy");
-  await py.runPythonAsync(PYTHON);
+    py = pyodide;
+    await py.loadPackage("numpy");
+    mountAudioPackage(py, audioModules);
 
-  window.dispatchEvent(new CustomEvent("pythonready"));
+    await py.runPythonAsync("import importlib; importlib.invalidate_caches()");
+    await py.runPythonAsync(pythonMain);
+
+    // Save calls on cache on init
+    pyProcessAudio = py.globals.get("process_audio");
+    pySetEffect = py.globals.get("set_effect");
+    pyResetAudio = py.globals.get("reset_audio");
+
+    window.dispatchEvent(new CustomEvent("pythonready"));
+  } catch (error) {
+    console.error("Error initializing Pyodide and audio modules:", error);
+  }
 });
 
 window._processor = {
@@ -31,6 +95,18 @@ window._state = {
 };
 
 export async function handleStartRecording() {
+
+  // Just in case
+  if (!py || !pyProcessAudio || !pySetEffect || !pyResetAudio) {
+    console.warn("Python: Loading audio engine...");
+    return;
+  }
+
+  // Avoid duplicated sesions if audioContext is active
+  if (window._processor.audioContext) {
+    handleStopRecording();
+  }
+
   try {
     // 1. Request microphone access
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -45,12 +121,7 @@ export async function handleStartRecording() {
 
     // 2. Create audio context
     const audioContext = new AudioContext();
-    
-    audioContext.destination.channelCount = Math.min(2, audioContext.destination.maxChannelCount || 2);
-    // audioContext.destination.channelCountMode = "explicit";
-    // audioContext.destination.channelInterpretation = "speakers";
-    // console.log("SR:", audioContext.sampleRate, "maxCh:", audioContext.destination.maxChannelCount);
-    // window._processor.audioContext = audioContext;
+    window._processor.audioContext = audioContext;
 
     await audioContext.audioWorklet.addModule("./js/pcm-processor.js");
 
@@ -59,12 +130,19 @@ export async function handleStartRecording() {
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [2],
+      processorOptions: AUDIO_CONFIG,
     });
 
     window._processor.worklet = worklet;
-    const sampleRate = audioContext.sampleRate; // get sample rate
 
-    // 4. Connect microphone to AudioWorklet
+    // 4. Syncronize AudioContext with python's initial state
+    const sampleRate = audioContext.sampleRate;
+    pyResetAudio(sampleRate);
+    const initialEffect = (window._state?.filter || "none").toLowerCase();
+    pySetEffect(initialEffect);
+    lastActiveEffect = initialEffect;
+
+    // 5. Connect microphone to AudioWorklet
     const source = audioContext.createMediaStreamSource(stream);
     window._processor.source = source;
 
@@ -74,21 +152,39 @@ export async function handleStartRecording() {
     // 6. Send captured audio to Python
     worklet.port.onmessage = (event) => {
       const samples = event.data;
+      const activeEffect = (window._state?.filter || "none").toLowerCase(); // Expected "angelic", "demonic", etc
+      const mixEffect = Number(window._state?.intensity ?? 0);
+
+      // Effect change
+      if (activeEffect !== lastActiveEffect) {
+        pySetEffect(activeEffect);
+        lastActiveEffect = activeEffect;
+      }
 
       const input = py.toPy(samples);
+      let result = null;
+      let outputBuffer = null;
 
-      // TODO: pass filter and parameters here
-      const result = py.globals.get("process_audio")(input, sampleRate);
+      try {
+        result = pyProcessAudio(input, sampleRate, mixEffect);
+        const output = result.toJs();
 
-      const output = result.toJs();
+        // Avoid extra copy if toJS() already sent a Float32Array w/ ArrayBuffer
+        outputBuffer =
+          output instanceof Float32Array &&
+          output.byteOffset === 0 &&
+          output.byteLength === output.buffer.byteLength
+            ? output
+            : new Float32Array(output);
+      } finally {
+        input.destroy();
+        result?.destroy();
+      }
 
-      input.destroy();
-      result.destroy();
-
-      const outputBuffer = new Float32Array(output);
-
-      // Transfer processed samples to AudioWorklet
-      worklet.port.postMessage(outputBuffer, [outputBuffer.buffer]);
+      if (outputBuffer && outputBuffer.length > 0) {
+        // Transfer processed samples to AudioWorklet
+        worklet.port.postMessage(outputBuffer, [outputBuffer.buffer]);
+      }
     };
   } catch (error) {
     console.error(error);
@@ -98,6 +194,10 @@ export async function handleStartRecording() {
 }
 
 export function handleStopRecording() {
+  if (window._processor.worklet) {
+    window._processor.worklet.port.onmessage = null;
+  }
+
   window._processor.ws?.close();
   window._processor.ws = null;
 
@@ -112,4 +212,7 @@ export function handleStopRecording() {
   window._processor.worklet = null;
   window._processor.stream = null;
   window._processor.audioContext = null;
+
+  lastActiveEffect = null;
+  pyResetAudio?.();
 }

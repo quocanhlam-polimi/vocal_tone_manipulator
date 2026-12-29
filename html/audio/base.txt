@@ -1,0 +1,31 @@
+class BaseEffect:
+    """Common class for effect chains"""
+    
+    __slots__ = ("sample_rate", "block_size")
+    
+    def __init__(self, sample_rate=44100.0, block_size=256):
+        self.sample_rate = float(sample_rate)
+        self.block_size = int(block_size)
+    
+    def set_block_size(self, block_size):
+        """Updates blocks when oversampling"""
+        self.block_size = int(block_size)
+    
+    def reset(self, sample_rate=None):
+        """Reset internal state (fx, phase, params) when changing effect or fs"""
+        if sample_rate is not None:
+            self.sample_rate = float(sample_rate)
+    
+    def process(self, left, right, fs, mix):
+        """
+        Process a stereo block
+        
+        Parameters:
+            left, right: np array float32 of length chunk_size
+            fs: sample rate (float)
+            mix: effect intensity a.k.a. dry-wet [0.0, 1.0]
+
+        Returns:
+            np array
+        """
+        return left, right

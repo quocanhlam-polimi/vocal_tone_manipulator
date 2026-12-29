@@ -1,0 +1,96 @@
+import numpy as np
+
+
+class PreFX:
+    """Common pipeline prior active effect"""
+
+    __slots__ = (
+        "sample_rate", "block_size", "oversample_factor",
+        "input_gain",
+        "_prev_l", "_prev_r",
+        "_up_l", "_up_r",
+        "_upsample_fn",
+    )
+
+    def __init__(self, sample_rate=44100.0, block_size=256, oversample_factor=1, input_gain=1.0):
+        # Engine parameters
+        self.sample_rate = float(sample_rate)
+        self.block_size = int(block_size)
+        self.oversample_factor = 1
+        
+        # DSP parameters
+        self.input_gain = float(input_gain)
+        
+        # State parameters
+        self._prev_l = 0.0
+        self._prev_r = 0.0
+        self._up_l = np.empty(0, dtype=np.float32)
+        self._up_r = np.empty(0, dtype=np.float32)
+        
+        # Oversample
+        self._upsample_fn = self._upsample_1x
+        self.set_oversampling(oversample_factor)
+
+    def set_block_size(self, block_size):
+        self.block_size = int(block_size)
+        self._allocate_buffers()
+
+    def set_oversampling(self, factor):
+        factor = 2 if int(factor) == 2 else 1
+        self.oversample_factor = factor
+        self._upsample_fn = self._upsample_2x if factor == 2 else self._upsample_1x
+        self._allocate_buffers()
+
+    def _allocate_buffers(self):
+        if self.oversample_factor == 2 and self.block_size > 0:
+            n_up = self.block_size * 2
+            self._up_l = np.empty(n_up, dtype=np.float32)
+            self._up_r = np.empty(n_up, dtype=np.float32)
+        else:   # no memory usage when factor = 1
+            self._up_l = np.empty(0, dtype=np.float32)
+            self._up_r = np.empty(0, dtype=np.float32)
+
+    def reset(self, sample_rate=None):
+        if sample_rate is not None:
+            self.sample_rate = float(sample_rate)
+        self._prev_l = 0.0
+        self._prev_r = 0.0
+        # TODO: reset internal state of DSP
+
+    def _dc_and_lpf(self, left, right, fs):
+        # TODO: DC blocker or highpass
+        return left, right
+
+    def _upsample_1x(self, left, right, fs):
+        # Literaly does nothing, probably will change later
+        return left, right, fs
+
+    def _upsample_2x(self, left, right, fs):
+        # Dummy oversampling to see if its working
+        up_l = self._up_l
+        up_r = self._up_r
+
+        up_l[0] = 0.5 * (self._prev_l + left[0])
+        up_l[1::2] = left
+        np.add(left[:-1], left[1:], out=up_l[2::2])
+        up_l[2::2] *= 0.5
+        self._prev_l = float(left[-1])
+
+        up_r[0] = 0.5 * (self._prev_r + right[0])
+        up_r[1::2] = right
+        np.add(right[:-1], right[1:], out=up_r[2::2])
+        up_r[2::2] *= 0.5
+        self._prev_r = float(right[-1])
+
+        return up_l, up_r, fs * 2.0
+
+    def process(self, left, right, fs):
+        # Main process chain, apply pre-DSP and returns upsampled arrays
+        # left/right are np arrays so prefer vectorized operations (faster than explicit for loops)
+        left, right = self._dc_and_lpf(left, right, fs)
+
+        if self.input_gain != 1.0:
+            np.multiply(left, self.input_gain, out=left)
+            np.multiply(right, self.input_gain, out=right)
+
+        return self._upsample_fn(left, right, fs)

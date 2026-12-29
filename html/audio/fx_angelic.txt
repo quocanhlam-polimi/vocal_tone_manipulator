@@ -1,0 +1,20 @@
+import numpy as np
+from .base import BaseEffect
+
+
+# Change the name
+class Angelic(BaseEffect):
+    
+    __slots__ = ()  # TODO: Add parameters/states
+
+    def __init__(self, sample_rate=44100.0):
+        super().__init__(sample_rate)
+
+    def reset(self, sample_rate=None):
+        super().reset(sample_rate)
+
+    def process(self, left, right, fs, mix):
+        
+        # TODO: Add effect chain
+        
+        return left, right

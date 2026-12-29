@@ -1,50 +1,149 @@
-import js
 import numpy as np
+from audio import (PreFX, PostFX, Angelic, Demonic, Robotic, Underwater, Vintage)
 
-def write(text):
-    out = js.document.getElementById("out")     # the same DOM that JavaScript sees
-    out.textContent = f"Python wrote this: {text[::-1]}"
+FX = ("none", "angelic", "demonic", "robotic", "underwater", "vintage")
 
-def process_audio(audio_buffer, sample_rate=44100.0):
+# Simple bypass function
+def _bypass(left,right,fs,mix):
+    return left, right
+
+# Instances of fx chains (created once when pyodide runs)
+_pre_fx = PreFX(oversample_factor = 1)
+_effect_instances = {
+    "angelic":    Angelic(),
+    "demonic":    Demonic(),
+    "robotic":    Robotic(),
+    "underwater": Underwater(),
+    "vintage":    Vintage(),
+}
+_post_fx = PostFX(oversample_factor = _pre_fx.oversample_factor)
+
+# Dispatch table: Points directly to attached .process in O(1)
+FX_DISPATCH = {
+    "none": _bypass,
+    **{name: fx.process for name, fx in _effect_instances.items()},
+}
+
+# Cache references to not look up properties every buffer
+_pre_fx_process = _pre_fx.process
+_post_fx_process = _post_fx.process
+
+# Audio state initializers
+_active_effect_name = "none"
+_active_fx = _bypass
+_current_sample_rate = 44100.0
+
+# Buffer initializers (zero-allocation on hot path)
+_block_size = 0
+_left_buf = np.empty(0, dtype=np.float32)
+_right_buf = np.empty(0, dtype=np.float32)
+_stereo_buf = np.empty(0, dtype=np.float32)
+
+
+
+# Get fs when oversampled
+def _get_work_sample_rate(fs):
+    return fs * _pre_fx.oversample_factor
+
+# Get current length of block_size (when oversampled)
+def _sync_block_sizes(n):
+    _pre_fx.set_block_size(n)
+    _post_fx.set_block_size(n)
+
+    n_work = n * _pre_fx.oversample_factor
+    for fx in _effect_instances.values():
+        fx.set_block_size(n_work)
+
+# Buffer update
+def _allocate_buffers(n):
+    global _block_size, _left_buf, _right_buf, _stereo_buf
+    _block_size = n
+    _left_buf = np.empty(n, dtype=np.float32)
+    _right_buf = np.empty(n, dtype=np.float32)
+    _stereo_buf = np.empty(n * 2, dtype=np.float32)
+    _sync_block_sizes(n)
+
+# Oversampling parameters
+def set_oversampling(factor):
+    """Activate (2) or decativate (1) global oversampling, synchronize pre/post/effects"""
+    _pre_fx.set_oversampling(factor)
+    _post_fx.set_oversampling(_pre_fx.oversample_factor)
+    if _block_size > 0:
+        _sync_block_sizes(_block_size)
+    reset_audio(_current_sample_rate)
+    return _pre_fx.oversample_factor
+
+# Set active effect
+def set_effect(effect_name):
+    """Updates active effect per event and init effect state with current fs"""
+    global _active_effect_name, _active_fx
+
+    # Dispatch table to active_effect.process()
+    name = str(effect_name).lower() if effect_name else "none"
+    target = name if name in FX_DISPATCH else "none"
+    if target == _active_effect_name:
+        return _active_effect_name
+
+    _active_effect_name = target
+    _active_fx = FX_DISPATCH[target]
+
+    fx = _effect_instances.get(target)
+    if fx is not None:
+        fx.reset(_get_work_sample_rate(_current_sample_rate))
+
+    return _active_effect_name
+
+# Reset engine
+def reset_audio(sample_rate=None):
+    """Resets processors (pre/post/effects) when changing fs or on/off session"""
+    global _current_sample_rate
+
+    if sample_rate is not None:
+        _current_sample_rate = float(sample_rate)
+
+    fs_work = _get_work_sample_rate(_current_sample_rate)
+    _pre_fx.reset(_current_sample_rate)
+    _post_fx.reset(_current_sample_rate)
+
+    for fx in _effect_instances.values():
+        fx.reset(fs_work)
+
+
+
+# Audio engine
+def process_audio(audio_buffer, sample_rate=44100.0, mix_effect=0.0):
+    """Process mono audio block to interleaved stereo block.
+    input (mono) -> L/R -> preFX -> active_effect -> postFX -> output (stereo)
     """
-    Process an audio chunk.
-    
-    Mono input -> duplicate L/R -> process L/R (pre -> selected FX -> post) -> send (L, R) interleaved
-
-    Parameters:
-        audio_buffer: Float32Array converted to NumPy array
-        gain: Input gain multiplier
-        drive: Distortion intensity
-
-    Returns:
-        Processed NumPy array (float32)
-    """
+    # Update fs
     fs = float(sample_rate)
+    if fs != _current_sample_rate:  # Only triggered when fs change and the very first buffer
+        reset_audio(fs)
+
+    # Mono input, buffer update
     mono = np.asarray(audio_buffer, dtype=np.float32)
+    n = mono.size
+    if n == 0:
+        return np.empty(0, dtype=np.float32)
     
-    # L/R copy
-    left = mono.copy()
-    right = mono.copy()
-    
-    # preFX
-    # TODO: DC Filter/LPF, input gain, upsampling 2x
+    if n != _block_size:    # Only triggered for the very first buffer
+        _allocate_buffers(n)
 
-    # selected FX on GUI
-    # TODO: To do it
-    _ = fs
-    gain, drive = 2, 10
-    left = left * gain
-    left = np.tanh(left * drive) / np.tanh(drive)
-    
-    right = right * gain
-    right = np.tanh(right * drive) / np.tanh(drive)
+    # Direct copy on buffers
+    np.copyto(_left_buf, mono)
+    np.copyto(_right_buf, mono)
 
-    # postFX
-    # TODO: downsampling 2x / output gain
-    
-    # interleave output
-    stereo = np.empty(mono.size*2, dtype=np.float32)
-    stereo[0::2] = left
-    stereo[1::2] = right
+    # (left) hand-controlled intensity
+    # Only if something unexpected happens, otherwise ~[mix = mix_effect] as interactive.js already clamps
+    mix = max(0.0, min(1.0, float(mix_effect)))
 
-    return stereo
+    # Signal chain: preFX -> active effect -> postFX
+    left, right, fs_work = _pre_fx_process(_left_buf, _right_buf, fs)
+    left, right          = _active_fx(left, right, fs_work, mix)
+    left, right          = _post_fx_process(left, right, fs_work, fs)
+
+    # Interleave L/R over output buffer
+    _stereo_buf[0::2] = left
+    _stereo_buf[1::2] = right
+
+    return _stereo_buf

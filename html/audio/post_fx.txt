@@ -1,0 +1,113 @@
+import numpy as np
+
+
+class PostFX:
+    """Common pipeline after activeEffect."""
+
+    __slots__ = (
+        "sample_rate", "block_size", "oversample_factor",
+        "output_gain",
+        "limit_output",
+        "_down_l", "_down_r",
+        "_safe_l", "_safe_r",
+        "_downsample_fn",
+    )
+
+    def __init__(self, sample_rate=44100.0, block_size=256, oversample_factor=1, output_gain=1.0, limit_output=True):
+        # Engine parameters
+        self.sample_rate = float(sample_rate)
+        self.block_size = int(block_size)
+        self.oversample_factor = 1
+        
+        # DSP parameters
+        self.output_gain = float(output_gain)
+        self.limit_output = bool(limit_output)
+        
+        # State parameters
+        self._down_l = np.empty(0, dtype=np.float32)
+        self._down_r = np.empty(0, dtype=np.float32)
+        self._safe_l = np.empty(0, dtype=np.float32)
+        self._safe_r = np.empty(0, dtype=np.float32)
+        
+        # Downsample
+        self._downsample_fn = self._downsample_1x
+        self.set_oversampling(oversample_factor)
+
+    def set_block_size(self, block_size):
+        self.block_size = int(block_size)
+        self._allocate_buffers()
+
+    def set_oversampling(self, factor):
+        factor = 2 if int(factor) == 2 else 1
+        self.oversample_factor = factor
+        self._downsample_fn = self._downsample_2x if factor == 2 else self._downsample_1x
+        self._allocate_buffers()
+
+    def _allocate_buffers(self):
+        n = self.block_size
+        if n > 0:
+            self._safe_l = np.empty(n, dtype=np.float32)
+            self._safe_r = np.empty(n, dtype=np.float32)
+            if self.oversample_factor == 2:
+                self._down_l = np.empty(n, dtype=np.float32)
+                self._down_r = np.empty(n, dtype=np.float32)
+            else:
+                self._down_l = np.empty(0, dtype=np.float32)
+                self._down_r = np.empty(0, dtype=np.float32)
+        else:
+            self._safe_l = np.empty(0, dtype=np.float32)
+            self._safe_r = np.empty(0, dtype=np.float32)
+            self._down_l = np.empty(0, dtype=np.float32)
+            self._down_r = np.empty(0, dtype=np.float32)
+
+    def reset(self, sample_rate=None):
+        if sample_rate is not None:
+            self.sample_rate = float(sample_rate)
+        # TODO: reiniciar estados internos de filtro anti-aliasing / limitador
+
+    def _downsample_1x(self, left, right):
+        return left, right
+
+    def _downsample_2x(self, left, right):
+        # Dummy downsampling to see if its working
+        expected_in = self.block_size * 2
+        if left.size == expected_in and right.size == expected_in:
+            np.add(left[0::2], left[1::2], out=self._down_l)
+            self._down_l *= 0.5
+            np.add(right[0::2], right[1::2], out=self._down_r)
+            self._down_r *= 0.5
+            return self._down_l, self._down_r
+
+        return left[::2], right[::2]
+
+    def _ensure_channel(self, arr, fallback):
+        # Checks dtype_float32, block_size length and writeable array
+        n = self.block_size
+        if arr.dtype == np.float32 and arr.size == n and arr.flags.writeable:
+            return arr
+
+        fallback.fill(0.0)
+        count = min(arr.size, n)
+        if count > 0:
+            fallback[:count] = arr[:count]
+        return fallback
+
+    def process(self, left, right, fs_work, fs_out):
+        # Main process chain, apply post-DSP and returns downsampled arrays
+        # left/right are np arrays so prefer vectorized operations (faster than explicit for loops)
+        left, right = self._downsample_fn(left, right)
+        left = self._ensure_channel(left, self._safe_l)
+        right = self._ensure_channel(right, self._safe_r)
+
+        if self.output_gain != 1.0:
+            np.multiply(left, self.output_gain, out=left)
+            np.multiply(right, self.output_gain, out=right)
+
+        if self.limit_output:
+            # Protección contra NaN/Inf y picos > 0 dBFS en vivo
+            np.nan_to_num(left, copy=False, nan=0.0, posinf=1.0, neginf=-1.0)
+            np.nan_to_num(right, copy=False, nan=0.0, posinf=1.0, neginf=-1.0)
+            np.clip(left, -1.0, 1.0, out=left)
+            np.clip(right, -1.0, 1.0, out=right)
+
+        return left, right
