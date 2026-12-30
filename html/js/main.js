@@ -1,25 +1,24 @@
-import { loadPyodide } from "https://cdn.jsdelivr.net/pyodide/v314.0.6/full/pyodide.mjs";
+let audioWorker = null;
+let workerReady = false;
+let sessionId = 0;  // Session is when the mic is turned on
 
-let py = null;
-
-// Cache references to python functions
-let pyProcessAudio = null;
-let pySetEffect = null;
-let pyResetAudio = null;
-let lastActiveEffect = null;
-let sessionId = 0;  // Session is when you turn on or off the mic
+// Parameter sync to worker
+let paramSyncTimer = null;
+let lastSentFilter = null;
+let lastSentIntensity = null;
 
 // Audio engine config
 const AUDIO_CONFIG = {
-  chunkSize: 512,       // 256 (~5.8 ms) or 512 (~11.6 ms) @ 44.1 kHz
-  prebufferChunks: 4,   // ~46 ms jitter cushion before playback starts
-  maxBufferChunks: 8,   // ~93 ms ceiling before smooth trim
-  micWarmupMs: 60,      // Mutes initial hardware mic-on pop
-  micFadeInMs: 30,      // Smooth ramp-in on mic activation
-  debugStats: true,    // True to show underruns/overflows every ~1 s
+  // Latency: chunkSize/sampleRate
+  chunkSize: 256,       // 256: 5.8ms / 512: 11.6 ms (@44.1 kHz)
+  prebufferChunks: 2,   // each +5.8ms latency @ 44.1 kHz
+  maxBufferChunks: 5,   // max latency to avoid clicks
+  micWarmupMs: 60,      // [ms] initial mute
+  micFadeInMs: 30,      // [ms] fade in when turning on mic
+  debugStats: true,    // set true to print underruns/overflows on console every 1s
 };
 
-// Used audio functions
+// python modules inside /audio
 const AUDIO_MODULES = [
   "__init__",
   "base",
@@ -32,52 +31,36 @@ const AUDIO_MODULES = [
   "fx_vintage",
 ];
 
-async function fetchText(url) {
-  const res = await fetch(url);
-  if (!res.ok){
-    throw new Error(`Fail to load ${url}: ${res.status} ${res.statusText}`);
-  }
-  return res.text();
+function initAudioWorker() {
+  audioWorker = new Worker(new URL("./audio-worker.js", import.meta.url), {
+    type: "module",
+  });
+
+  audioWorker.onmessage = (event) => {
+    const msg = event.data;
+    if (!msg || !msg.type) return;
+
+    if (msg.type === "ready") {
+      workerReady = true;
+      window.dispatchEvent(new CustomEvent("pythonready"));
+    } else if (msg.type === "error") {
+      console.error("Error initializing Pyodide worker:", msg.message);
+    }
+  };
+
+  audioWorker.onerror = (event) => {
+    console.error("Audio worker runtime error:", event.message);
+  };
+
+  const baseUrl = new URL("./", document.baseURI).href;
+  audioWorker.postMessage({
+    type: "init",
+    baseUrl,
+    modules: AUDIO_MODULES,
+  });
 }
 
-function mountAudioPackage(pyodide, modules) {
-  pyodide.FS.mkdirTree("audio");
-
-  for (const { name, code } of modules) {
-    pyodide.FS.writeFile(`audio/${name}.py`, code, { encoding: "utf8" });
-  }
-}
-
-setTimeout(async () => {
-  try {
-    const [pythonMain, audioModules, pyodide] = await Promise.all([
-      fetchText("./main.txt"),
-      Promise.all(
-        AUDIO_MODULES.map(async (name) => ({
-          name,
-          code: await fetchText(`./audio/${name}.txt`),
-        })),
-      ),
-      loadPyodide(),
-    ]);
-
-    py = pyodide;
-    await py.loadPackage("numpy");
-    mountAudioPackage(py, audioModules);
-
-    await py.runPythonAsync("import importlib; importlib.invalidate_caches()");
-    await py.runPythonAsync(pythonMain);
-
-    // Save calls on cache on init
-    pyProcessAudio = py.globals.get("process_audio");
-    pySetEffect = py.globals.get("set_effect");
-    pyResetAudio = py.globals.get("reset_audio");
-
-    window.dispatchEvent(new CustomEvent("pythonready"));
-  } catch (error) {
-    console.error("Error initializing Pyodide and audio modules:", error);
-  }
-});
+initAudioWorker();
 
 window._processor = {
   stream: null,
@@ -96,13 +79,30 @@ window._state = {
   camera: false,
 };
 
+function syncParams() {
+  if (!audioWorker) return;
+
+  const filter = (window._state?.filter || "none").toLowerCase();
+  const rawIntensity = Number(window._state?.intensity ?? 0);
+  const intensity = Number.isFinite(rawIntensity) ? rawIntensity : 0;
+
+  const filterChanged = filter !== lastSentFilter;
+  const intensityChanged =
+    lastSentIntensity === null || Math.abs(intensity - lastSentIntensity) > 1e-4;
+
+  if (filterChanged || intensityChanged) {
+    lastSentFilter = filter;
+    lastSentIntensity = intensity;
+    audioWorker.postMessage({ type: "params", filter, intensity });
+  }
+}
+
 export async function handleStartRecording() {
-  if (!py || !pyProcessAudio || !pySetEffect || !pyResetAudio) {
-    console.warn("Python: Loading audio engine...");
+  if (!audioWorker || !workerReady) {
+    console.warn("Python worker: Loading audio engine...");
     return;
   }
 
-  // Stops previous session or new pending session
   handleStopRecording();
   const mySession = ++sessionId;
 
@@ -158,12 +158,39 @@ export async function handleStartRecording() {
 
     window._processor.worklet = worklet;
 
-    // 4. Synchronize AudioContext with Python's initial state
+    // Optional metrics sent from worker
+    worklet.port.onmessage = (event) => {
+      const data = event.data;
+      if (data?.type === "stats") {
+        console.log(
+          `[AudioWorklet] underruns=${data.underruns} overflows=${data.overflows} buffered=${data.bufferedFrames}`,
+        );
+      }
+    };
+
+    // 4. AudioWorklet <-> Web Worker direct connection (MessageChannel)
     const sampleRate = audioContext.sampleRate;
-    pyResetAudio(sampleRate);
-    const initialEffect = (window._state?.filter || "none").toLowerCase();
-    pySetEffect(initialEffect);
-    lastActiveEffect = initialEffect;
+    const initialFilter = (window._state?.filter || "none").toLowerCase();
+    const rawIntensity = Number(window._state?.intensity ?? 0);
+    const initialIntensity = Number.isFinite(rawIntensity) ? rawIntensity : 0;
+
+    const channel = new MessageChannel();
+    audioWorker.postMessage(
+      {
+        type: "start",
+        port: channel.port1,
+        sampleRate,
+        filter: initialFilter,
+        intensity: initialIntensity,
+      },
+      [channel.port1],
+    );
+    worklet.port.postMessage({ type: "connect", port: channel.port2 }, [
+      channel.port2,
+    ]);
+
+    lastSentFilter = initialFilter;
+    lastSentIntensity = initialIntensity;
 
     // 5. Connect microphone to AudioWorklet
     const source = audioContext.createMediaStreamSource(stream);
@@ -172,51 +199,8 @@ export async function handleStartRecording() {
     source.connect(worklet);
     worklet.connect(audioContext.destination);
 
-    // 6. Send captured audio to Python
-    worklet.port.onmessage = (event) => {
-      if (mySession !== sessionId) return;
-
-      const data = event.data;
-      if (!(data instanceof Float32Array)) {
-        if (data?.type === "stats") {
-          console.log(
-            `[AudioWorklet] underruns=${data.underruns} overflows=${data.overflows} buffered=${data.bufferedFrames}`,
-          );
-        }
-        return;
-      }
-
-      const activeEffect = (window._state?.filter || "none").toLowerCase();
-      const mixEffect = Number(window._state?.intensity ?? 0);
-
-      if (activeEffect !== lastActiveEffect) {
-        pySetEffect(activeEffect);
-        lastActiveEffect = activeEffect;
-      }
-
-      const input = py.toPy(data);
-      let result = null;
-      let outputBuffer = null;
-
-      try {
-        result = pyProcessAudio(input, sampleRate, mixEffect);
-        const output = result.toJs();
-
-        outputBuffer =
-          output instanceof Float32Array &&
-          output.byteOffset === 0 &&
-          output.byteLength === output.buffer.byteLength
-            ? output
-            : new Float32Array(output);
-      } finally {
-        input.destroy();
-        result?.destroy();
-      }
-
-      if (outputBuffer && outputBuffer.length > 0) {
-        worklet.port.postMessage(outputBuffer, [outputBuffer.buffer]);
-      }
-    };
+    // 6. Checks window._state changes while session is active
+    paramSyncTimer = setInterval(syncParams, 16);
   } catch (error) {
     console.error(error);
 
@@ -229,7 +213,15 @@ export async function handleStartRecording() {
 export function handleStopRecording() {
   sessionId++;
 
+  if (paramSyncTimer !== null) {
+    clearInterval(paramSyncTimer);
+    paramSyncTimer = null;
+  }
+
+  audioWorker?.postMessage({ type: "stop" });
+
   if (window._processor.worklet) {
+    window._processor.worklet.port.postMessage({ type: "disconnect" });
     window._processor.worklet.port.onmessage = null;
   }
 
@@ -248,6 +240,6 @@ export function handleStopRecording() {
   window._processor.stream = null;
   window._processor.audioContext = null;
 
-  lastActiveEffect = null;
-  pyResetAudio?.();
+  lastSentFilter = null;
+  lastSentIntensity = null;
 }
