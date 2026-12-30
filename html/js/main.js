@@ -7,14 +7,16 @@ let pyProcessAudio = null;
 let pySetEffect = null;
 let pyResetAudio = null;
 let lastActiveEffect = null;
+let sessionId = 0;  // Session is when you turn on or off the mic
 
 // Audio engine config
 const AUDIO_CONFIG = {
   chunkSize: 512,       // 256 (~5.8 ms) or 512 (~11.6 ms) @ 44.1 kHz
-  prebufferChunks: 4,   // ~32 ms jitter cushion before playback starts
-  maxBufferChunks: 8,   // ~64 ms ceiling before smooth trim
+  prebufferChunks: 4,   // ~46 ms jitter cushion before playback starts
+  maxBufferChunks: 8,   // ~93 ms ceiling before smooth trim
   micWarmupMs: 60,      // Mutes initial hardware mic-on pop
   micFadeInMs: 30,      // Smooth ramp-in on mic activation
+  debugStats: true,    // True to show underruns/overflows every ~1 s
 };
 
 // Used audio functions
@@ -95,21 +97,21 @@ window._state = {
 };
 
 export async function handleStartRecording() {
-
-  // Just in case
   if (!py || !pyProcessAudio || !pySetEffect || !pyResetAudio) {
     console.warn("Python: Loading audio engine...");
     return;
   }
 
-  // Avoid duplicated sesions if audioContext is active
-  if (window._processor.audioContext) {
-    handleStopRecording();
-  }
+  // Stops previous session or new pending session
+  handleStopRecording();
+  const mySession = ++sessionId;
+
+  let stream = null;
+  let audioContext = null;
 
   try {
     // 1. Request microphone access
-    const stream = await navigator.mediaDevices.getUserMedia({
+    stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: 1,
         echoCancellation: false,
@@ -117,13 +119,34 @@ export async function handleStartRecording() {
         autoGainControl: false,
       },
     });
-    window._processor.stream = stream;
+
+    if (mySession !== sessionId) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
 
     // 2. Create audio context
-    const audioContext = new AudioContext();
-    window._processor.audioContext = audioContext;
+    audioContext = new AudioContext({ latencyHint: "interactive" });
+    if (audioContext.state === "suspended") {
+      await audioContext.resume();
+    }
+
+    if (mySession !== sessionId) {
+      stream.getTracks().forEach((track) => track.stop());
+      audioContext.close();
+      return;
+    }
 
     await audioContext.audioWorklet.addModule("./js/pcm-processor.js");
+
+    if (mySession !== sessionId) {
+      stream.getTracks().forEach((track) => track.stop());
+      audioContext.close();
+      return;
+    }
+
+    window._processor.stream = stream;
+    window._processor.audioContext = audioContext;
 
     // 3. Create AudioWorklet (mono input, stereo output)
     const worklet = new AudioWorkletNode(audioContext, "pcm-processor", {
@@ -135,7 +158,7 @@ export async function handleStartRecording() {
 
     window._processor.worklet = worklet;
 
-    // 4. Syncronize AudioContext with python's initial state
+    // 4. Synchronize AudioContext with Python's initial state
     const sampleRate = audioContext.sampleRate;
     pyResetAudio(sampleRate);
     const initialEffect = (window._state?.filter || "none").toLowerCase();
@@ -151,17 +174,27 @@ export async function handleStartRecording() {
 
     // 6. Send captured audio to Python
     worklet.port.onmessage = (event) => {
-      const samples = event.data;
-      const activeEffect = (window._state?.filter || "none").toLowerCase(); // Expected "angelic", "demonic", etc
+      if (mySession !== sessionId) return;
+
+      const data = event.data;
+      if (!(data instanceof Float32Array)) {
+        if (data?.type === "stats") {
+          console.log(
+            `[AudioWorklet] underruns=${data.underruns} overflows=${data.overflows} buffered=${data.bufferedFrames}`,
+          );
+        }
+        return;
+      }
+
+      const activeEffect = (window._state?.filter || "none").toLowerCase();
       const mixEffect = Number(window._state?.intensity ?? 0);
 
-      // Effect change
       if (activeEffect !== lastActiveEffect) {
         pySetEffect(activeEffect);
         lastActiveEffect = activeEffect;
       }
 
-      const input = py.toPy(samples);
+      const input = py.toPy(data);
       let result = null;
       let outputBuffer = null;
 
@@ -169,7 +202,6 @@ export async function handleStartRecording() {
         result = pyProcessAudio(input, sampleRate, mixEffect);
         const output = result.toJs();
 
-        // Avoid extra copy if toJS() already sent a Float32Array w/ ArrayBuffer
         outputBuffer =
           output instanceof Float32Array &&
           output.byteOffset === 0 &&
@@ -182,18 +214,21 @@ export async function handleStartRecording() {
       }
 
       if (outputBuffer && outputBuffer.length > 0) {
-        // Transfer processed samples to AudioWorklet
         worklet.port.postMessage(outputBuffer, [outputBuffer.buffer]);
       }
     };
   } catch (error) {
     console.error(error);
 
+    stream?.getTracks().forEach((track) => track.stop());
+    audioContext?.close();
     handleStopRecording();
   }
 }
 
 export function handleStopRecording() {
+  sessionId++;
+
   if (window._processor.worklet) {
     window._processor.worklet.port.onmessage = null;
   }

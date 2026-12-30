@@ -1,3 +1,4 @@
+import math
 import numpy as np
 
 
@@ -104,9 +105,9 @@ class PostFX:
             np.multiply(right, self.output_gain, out=right)
 
         if self.limit_output:
-            # Protección contra NaN/Inf y picos > 0 dBFS en vivo
-            np.nan_to_num(left, copy=False, nan=0.0, posinf=1.0, neginf=-1.0)
-            np.nan_to_num(right, copy=False, nan=0.0, posinf=1.0, neginf=-1.0)
+            if not math.isfinite(float(left.sum()) + float(right.sum())):
+                np.nan_to_num(left, copy=False, nan=0.0, posinf=1.0, neginf=-1.0)
+                np.nan_to_num(right, copy=False, nan=0.0, posinf=1.0, neginf=-1.0)
             np.clip(left, -1.0, 1.0, out=left)
             np.clip(right, -1.0, 1.0, out=right)
 

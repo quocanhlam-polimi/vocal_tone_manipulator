@@ -135,7 +135,8 @@ def process_audio(audio_buffer, sample_rate=44100.0, mix_effect=0.0):
 
     # (left) hand-controlled intensity
     # Only if something unexpected happens, otherwise ~[mix = mix_effect] as interactive.js already clamps
-    mix = max(0.0, min(1.0, float(mix_effect)))
+    raw_mix = float(mix_effect) # Sometimes gives NaN
+    mix = 0.0 if raw_mix != raw_mix else max(0.0, min(1.0, raw_mix))
 
     # Signal chain: preFX -> active effect -> postFX
     left, right, fs_work = _pre_fx_process(_left_buf, _right_buf, fs)

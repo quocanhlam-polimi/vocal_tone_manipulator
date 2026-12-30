@@ -3,7 +3,7 @@ class BaseEffect:
     
     __slots__ = ("sample_rate", "block_size")
     
-    def __init__(self, sample_rate=44100.0, block_size=256):
+    def __init__(self, sample_rate=44100.0, block_size=512):
         self.sample_rate = float(sample_rate)
         self.block_size = int(block_size)
     
@@ -26,6 +26,6 @@ class BaseEffect:
             mix: effect intensity a.k.a. dry-wet [0.0, 1.0]
 
         Returns:
-            np array
+            tuple (left, right) of np.ndarray (float32)
         """
         return left, right

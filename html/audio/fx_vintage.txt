@@ -7,8 +7,8 @@ class Vintage(BaseEffect):
     
     __slots__ = ()  # TODO: Add parameters/states
 
-    def __init__(self, sample_rate=44100.0):
-        super().__init__(sample_rate)
+    def __init__(self, sample_rate=44100.0,block_size=512):
+        super().__init__(sample_rate,block_size)
 
     def reset(self, sample_rate=None):
         super().reset(sample_rate)
